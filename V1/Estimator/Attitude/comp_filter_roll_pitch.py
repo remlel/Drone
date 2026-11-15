@@ -14,7 +14,6 @@ All CONFIG parameters are arbitrary values to be calibrated experimentally with 
 
 from dataclasses import dataclass
 import math
-import random
 
 G = 9.81
 

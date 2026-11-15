@@ -1,6 +1,7 @@
 from comp_filter_roll_pitch import *
 import matplotlib.pyplot as plt
 import numpy as np
+import random
 
 #-----------------| Test Bench |-----------------#
 

@@ -1,0 +1,206 @@
+from pathlib import Path
+import sys
+import math
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+
+V1 = Path(__file__).resolve().parent         # .../Servo Control/Takeoff_n_Stationary
+ROOT = V1.parent.parent                      # Folder containing "Servo Control" and "Estimator" folder
+ESTIMATOR_DIR =  ROOT / "Estimator"          # Path to "Estimator folder"
+
+
+# Every sub-folder of the estimator folder is added to the search path
+for d in [ESTIMATOR_DIR, *ESTIMATOR_DIR.rglob("*")]:
+    if d.is_dir() and d.name != "__pycache__":
+        sys.path.append(str(d))
+
+from command_loop import *
+from comp_filter_roll_pitch import (ComplementaryFilter as AttitudeFilter, FilterConfig as AttitudeConfig)     # Estimates roll & pitch (gyro + accelerometer)
+from comp_filter_altitude import (ComplementaryFilter as AltitudeFilter, FilterConfig as AltitudeConfig)       # Estimates altitude (accelerometer + barometer)
+
+
+
+# ------------------------------------------------------------------------------------------------------------
+# Simulation parameters
+# ------------------------------------------------------------------------------------------------------------
+
+DT = 0.005                         # Time step [s] (200 Hz loop)
+T_END = 15.0                       # Duration of each simulation [s]
+Z_TARGET = 3.0                     # Targeted altitude [m]
+CLIMB_RATE = 1.0                   # Maximum climb rate of the altitude reference [m/s]
+
+INIT_ESTIMATORS_AT_TRUTH = True    # True: the estimators start at the real initial state (isolates the controller behaviour)
+
+
+
+def build_estimators():
+    """Creates the two complementary filters. Adapt here if their constructors take arguments."""
+    attitude_cfg = AttitudeConfig()
+    altitude_cfg = AltitudeConfig()
+    return AttitudeFilter(attitude_cfg), AltitudeFilter(altitude_cfg)
+
+
+
+def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne: bool):
+    """Runs the closed loop (sensors -> estimators -> controllers -> motors -> dynamics) and returns the logged signals."""
+
+    config = ConfigDrone()
+
+    # Reference: ramp from z_init to Z_TARGET
+    ref = AltitudeReference(Z_TARGET - z_init, CLIMB_RATE)
+
+    # Real system
+    sensors = Sensors(config)
+    motors = MotorModel(config)
+    vertical = VerticalDynamics(config, z_init=z_init)
+    attitude = AttitudeDynamics(config, roll_init=roll_init, pitch_init=pitch_init)
+    if airborne:
+        motors.F_real = [config.m_drone * G / 4] * 4       # Motors already spinning at the hover thrust
+
+    # Control
+    alt_ctrl = AltitudeController(config, ConfigAltitudeController())
+    att_ctrl = AttitudeController(config, ConfigAttitudeController())
+    mixer = IndividualThrust(config)
+
+    # Estimation
+    att_filter, alt_filter = build_estimators()
+    if INIT_ESTIMATORS_AT_TRUTH:
+        att_filter.roll = roll_init
+        att_filter.pitch = pitch_init
+        alt_filter.alt = z_init
+
+    # Logs
+    n = int(T_END / DT)
+    names = ["t", "z_c", "z", "z_est", "vz", "vz_est", "roll", "roll_est", "pitch", "pitch_est",
+             "T_raw", "T_app", "T_real"]
+    log = {name: np.zeros(n) for name in names}
+    log["F_cmd"] = np.zeros((n, 4))
+    log["F_real"] = np.zeros((n, 4))
+
+    # Simulation loop
+    for k in range(n):
+        t = k * DT
+
+        # 1. Sensors (measurements of the real state)
+        gyro = sensors.gyroscope(attitude.p, attitude.q, attitude.r)
+        accel = sensors.accelerometer(attitude.roll, attitude.pitch, vertical.az)
+        pressure = sensors.barometer(vertical.z)
+
+        # 2. Estimators
+        roll_est, pitch_est = att_filter.update(gyro, accel, DT)
+        z_est = alt_filter.update(roll_est, pitch_est, accel, pressure, DT)
+        vz_est = alt_filter.v
+        
+        # 3. Controllers, thrust distribution and anti-windup
+        z_c = z_init + ref.step_command(t)
+        T_raw = alt_ctrl.controller_output(z_c, z_est, vz_est, roll_est, pitch_est, DT)
+        Mu, Mv = att_ctrl.controller_output(0.0, roll_est, 0.0, pitch_est, DT, *gyro)
+        F_cmd = mixer.individual_output(Mu, Mv, T_raw)
+        alt_ctrl.anti_windup(sum(F_cmd), DT)
+        att_ctrl.anti_windup(*mixer.applied_moments(*F_cmd), DT)
+
+        # Logs of this step (real state before the step, estimates and commands computed from it)
+        log["t"][k] = t
+        log["z_c"][k], log["z"][k], log["z_est"][k] = z_c, vertical.z, z_est
+        log["vz"][k], log["vz_est"][k] = vertical.vz, vz_est
+        log["roll"][k], log["roll_est"][k] = attitude.roll, roll_est
+        log["pitch"][k], log["pitch_est"][k] = attitude.pitch, pitch_est
+        log["T_raw"][k], log["T_app"][k] = T_raw, sum(F_cmd)
+        log["F_cmd"][k] = F_cmd
+
+        # 4. Motors and real dynamics
+        F_real = motors.thrust_output(*F_cmd, DT)
+        roll, pitch = attitude.resulting_attitude(*F_real, DT)
+        vertical.resulting_motion(sum(F_real), roll, pitch, DT)
+
+        log["T_real"][k] = sum(F_real)
+        log["F_real"][k] = F_real
+
+    log["config"] = config
+
+    return log
+
+
+
+def plot_results(log: dict, title: str, filename: str):
+    """Plots the real state, the estimates and the commands of one simulation."""
+
+    config = log["config"]
+    t = log["t"]
+    deg = 180.0 / math.pi
+
+    fig, axs = plt.subplots(3, 2, figsize=(14, 10), sharex=True)
+    fig.suptitle(title, fontsize=14, weight="bold")
+
+    # Altitude
+    ax = axs[0, 0]
+    ax.plot(t, log["z_c"], "k--", label="command $z_c$")
+    ax.plot(t, log["z"], label="real $z$")
+    ax.plot(t, log["z_est"], alpha=0.7, label="estimated $\\hat z$")
+    ax.set_ylabel("Altitude [m]")
+
+    # Vertical speed
+    ax = axs[0, 1]
+    ax.plot(t, log["vz"], label="real $v_z$")
+    ax.plot(t, log["vz_est"], alpha=0.7, label="estimated $\\hat v_z$")
+    ax.set_ylabel("Vertical speed [m/s]")
+
+    # Roll
+    ax = axs[1, 0]
+    ax.axhline(0.0, color="k", ls="--", label="command")
+    ax.plot(t, log["roll"] * deg, label="real roll")
+    ax.plot(t, log["roll_est"] * deg, alpha=0.7, label="estimated roll")
+    ax.set_ylabel("Roll [deg]")
+
+    # Pitch
+    ax = axs[1, 1]
+    ax.axhline(0.0, color="k", ls="--", label="command")
+    ax.plot(t, log["pitch"] * deg, label="real pitch")
+    ax.plot(t, log["pitch_est"] * deg, alpha=0.7, label="estimated pitch")
+    ax.set_ylabel("Pitch [deg]")
+
+    # Individual motor thrusts: the commands (after the mixer and its saturation) are the setpoints of each motor
+    ax = axs[2, 0]
+    for i in range(4):
+        ax.plot(t, log["F_cmd"][:, i], label=f"$F_{i + 1}$ command")
+    ax.axhline(config.F_max, color="r", ls=":", label="$F_{max}$")
+    ax.axhline(0.0, color="r", ls=":")
+    ax.set_ylabel("Motor thrusts [N]")
+    ax.set_xlabel("Time [s]")
+
+    # Total thrust: what the altitude controller asks, what the saturated motors are commanded, what they really deliver
+    ax = axs[2, 1]
+    ax.plot(t, log["T_raw"], alpha=0.6, label="asked $T^{raw}$")
+    ax.plot(t, log["T_app"], label="commanded $\\sum F_i^{sat}$")
+    ax.plot(t, log["T_real"], label="real (after motor lag)")
+    ax.axhline(config.m_drone * G, color="k", ls="--", label="weight $mg$")
+    ax.axhline(config.T_max, color="r", ls=":", label="$T_{max}$")
+    ax.set_ylabel("Total thrust [N]")
+    ax.set_xlabel("Time [s]")
+
+    for ax in axs.flat:
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=8, loc="best")
+
+    fig.tight_layout()
+
+
+
+def main():
+
+    # Simulation 1: nominal take-off, drone level on the ground, motors off, no disturbance
+    log_1 = run_simulation(z_init=0.0, roll_init=0.0, pitch_init=0.0, airborne=False)
+    plot_results(log_1, "Simulation 1 - Nominal take-off (level, on the ground)", "simu_takeoff_nominal.png")
+
+    # Simulation 2: recovery during the climb. The drone starts already in the air (1 m), tilted, at rest, motors at hover thrust
+    log_2 = run_simulation(z_init=1.0, roll_init=math.radians(15), pitch_init=math.radians(-10), airborne=True)
+    plot_results(log_2, "Simulation 2 - Recovery from a tilted attitude while climbing", "simu_takeoff_tilted.png")
+
+    plt.show()
+
+
+
+if __name__ == "__main__":
+    main()

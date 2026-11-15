@@ -1,0 +1,39 @@
+# Take-off and Stationary Flight – V1 Simulation
+
+## Introduction
+
+This folder contains the first version (V1) of the flight control of the drone: take off to a given altitude, then hold it with a stable attitude. The theory (models, control laws, anti-windup) is detailed in [formulas.md](formulas.md).
+
+`simu.py` runs the **complete closed loop**, each block being the one implemented for the drone:
+
+> simulated sensors → complementary filters (attitude and altitude) → altitude and attitude controllers → thrust distribution and saturation → motors → vertical and attitude dynamics
+
+Unlike the previous variant, which only controlled the altitude with no stabilisation and no estimation, the controllers here only see the **estimated** state, produced by our own complementary filters from noisy gyroscope, accelerometer and barometer measurements.
+
+The yaw is not controlled (no magnetometer): only the roll, the pitch and the altitude are regulated. The target altitude is reached through a ramp of limited climb rate.
+
+## Simulation 1 – Nominal take-off
+
+The drone starts on the ground, level, with the motors off, and takes off to the target altitude.
+
+![Nominal take-off](Uploads/nominal_takeoff.png)
+
+- **Altitude**: the drone follows the ramp with about one second of lag, overshoots the target by roughly 0.4 m, then comes back to it slowly. The overshoot comes from the integral term, which accumulates while the drone lags behind the ramp. The estimated altitude and vertical speed follow the real ones closely.
+- **Attitude**: the roll and pitch stay within about ±0.1°. At this scale, the estimated curves are mostly the **noise of the estimator**, the real angles moving much less.
+- **Thrust**: the total thrust goes slightly above the weight during the climb, then settles around it. The four motors get almost the same command and are far from their limits, so no saturation occurs.
+
+## Simulation 2 – Recovery from a tilted attitude while climbing
+
+The drone starts in the air (1 m), at rest, with a roll of 15° and a pitch of −10°, and the motors at the hover thrust. It must level itself while climbing to the target altitude.
+
+![Recovery](Uploads/recovery.png)
+
+- **Attitude**: both angles are brought back to zero in about one second, with a small overshoot of about 1°, and then stay there. The estimated angles follow the real ones well during this large motion.
+- **Motors**: the four commands differ at the beginning to create the correcting moments, then merge. They stay within the limits.
+- **Altitude**: the climb is slightly slowed down by the tilt, which reduces the vertical component of the thrust, then the altitude behaves as in the nominal case (overshoot of about 0.3 m, then convergence).
+
+## Conclusion
+
+These two simulations complete the first step of phase 1: **take-off, stabilisation and altitude hold**, with the whole chain running on our own implementations (control laws, estimators, motor and dynamics models). The loop is stable in the nominal case and recovers a large initial tilt quickly.
+
+Limits to keep in mind: the simulation is idealised (inertias, motor constants and noise levels are estimates, no aerodynamics, no horizontal motion), the saturations and anti-windup are not stressed in these scenarios, and the altitude overshoot could be reduced (lower integral gain or feedforward of the ramp speed).
