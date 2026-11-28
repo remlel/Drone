@@ -63,6 +63,19 @@ class ConfigAltitudeController:
 
 
 
+class AttitudeReference:
+    """Attitude command: roll_c & pitch_c (yaw not controlled)"""
+
+    def __init__(self, roll_c: float, pitch_c: float):
+        self.roll_c = roll_c
+        self.pitch_c = pitch_c
+
+    def step_command(self, t: float):
+        """Returns attitude command (roll_c, pitch_c) for a given time stamp [s]."""
+        return self.roll_c, self.pitch_c
+
+
+
 class AltitudeReference:
     """Altitude command: ramp from 0 to z_c at a limited climb rate (a step would demand an unrealistic thrust)."""
 

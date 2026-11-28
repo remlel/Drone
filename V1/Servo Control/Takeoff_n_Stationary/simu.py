@@ -29,17 +29,19 @@ from comp_filter_altitude import (ComplementaryFilter as AltitudeFilter, FilterC
 DT = 0.005                         # Time step [s] (200 Hz loop)
 T_END = 15.0                       # Duration of each simulation [s]
 Z_TARGET = 3.0                     # Targeted altitude [m]
+ROLL_TARGET = 0                    # Targeted roll [rad]
+PITCH_TARGET = 0                   # Targeted pitch [rad]
 CLIMB_RATE = 1.0                   # Maximum climb rate of the altitude reference [m/s]
 
 INIT_ESTIMATORS_AT_TRUTH = True    # True: the estimators start at the real initial state (isolates the controller behaviour)
 
 
 
-def build_estimators():
+def build_estimators(alt_init, roll_init, pitch_init):
     """Creates the two complementary filters. Adapt here if their constructors take arguments."""
     attitude_cfg = AttitudeConfig()
     altitude_cfg = AltitudeConfig()
-    return AttitudeFilter(attitude_cfg), AltitudeFilter(altitude_cfg)
+    return AttitudeFilter(attitude_cfg, roll_init, pitch_init), AltitudeFilter(altitude_cfg, alt_init)
 
 
 
@@ -49,7 +51,8 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
     config = ConfigDrone()
 
     # Reference: ramp from z_init to Z_TARGET
-    ref = AltitudeReference(Z_TARGET - z_init, CLIMB_RATE)
+    ref_alt = AltitudeReference(Z_TARGET - z_init, CLIMB_RATE)
+    ref_att = AttitudeReference(ROLL_TARGET, PITCH_TARGET)
 
     # Real system
     sensors = Sensors(config)
@@ -65,11 +68,7 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
     mixer = IndividualThrust(config)
 
     # Estimation
-    att_filter, alt_filter = build_estimators()
-    if INIT_ESTIMATORS_AT_TRUTH:
-        att_filter.roll = roll_init
-        att_filter.pitch = pitch_init
-        alt_filter.alt = z_init
+    att_filter, alt_filter = build_estimators(z_init, roll_init, pitch_init)
 
     # Logs
     n = int(T_END / DT)
@@ -91,12 +90,14 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
         # 2. Estimators
         roll_est, pitch_est = att_filter.update(gyro, accel, DT)
         z_est = alt_filter.update(roll_est, pitch_est, accel, pressure, DT)
-        vz_est = alt_filter.v
+        vz_est = alt_filter.vz
         
         # 3. Controllers, thrust distribution and anti-windup
-        z_c = z_init + ref.step_command(t)
+        z_c = z_init + ref_alt.step_command(t)
+        roll_c = ref_att.step_command(t)[0]
+        pitch_c = ref_att.step_command(t)[1]
         T_raw = alt_ctrl.controller_output(z_c, z_est, vz_est, roll_est, pitch_est, DT)
-        Mu, Mv = att_ctrl.controller_output(0.0, roll_est, 0.0, pitch_est, DT, *gyro)
+        Mu, Mv = att_ctrl.controller_output(roll_c, roll_est, pitch_c, pitch_est, DT, *gyro)
         F_cmd = mixer.individual_output(Mu, Mv, T_raw)
         alt_ctrl.anti_windup(sum(F_cmd), DT)
         att_ctrl.anti_windup(*mixer.applied_moments(*F_cmd), DT)

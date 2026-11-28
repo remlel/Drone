@@ -33,10 +33,10 @@ class FilterConfig:
 class ComplementaryFilter:
     """Estimates roll and pitch angles based on gyro & accelerometer."""
 
-    def __init__(self, config: FilterConfig):
+    def __init__(self, config: FilterConfig, roll_init: float, pitch_init: float):
         self.config = config
-        self.roll = 0.0
-        self.pitch = 0.0
+        self.roll = roll_init
+        self.pitch = pitch_init
 
     @staticmethod
     def accel_angles(au, av, aw):

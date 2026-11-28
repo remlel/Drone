@@ -34,10 +34,10 @@ class FilterConfig:
 class ComplementaryFilter:
     """Estimates altitude based on accelerometer & barometer."""
     
-    def __init__(self, config: FilterConfig):
+    def __init__(self, config: FilterConfig, alt_init: float, vz_init: float = 0.0):
         self.config = config
-        self.alt = 0.0              # Relative altitude (m)
-        self.v = 0.0                # Vertical velocity (m/s)
+        self.alt = alt_init         # Relative altitude (m)
+        self.vz = vz_init           # Vertical velocity (m/s)
         self.n_rejects = 0          # Consecutive barometer rejections
 
     def update(self, roll, pitch, accel, p, dt):
@@ -57,8 +57,8 @@ class ComplementaryFilter:
         az = max(-self.config.az_max, min(self.config.az_max, az))
 
         # Prediction (inertial integration)
-        self.v += az * dt
-        self.alt += self.v * dt
+        self.vz += az * dt
+        self.alt += self.vz * dt
 
         # Computing relative altitude based on barometer
         alt_baro = (8436*(self.config.p_ref - p))/self.config.p_ref
@@ -71,7 +71,7 @@ class ComplementaryFilter:
             # Correction (barometer)
             w = self.config.omega
             self.alt += 2 * w * dt * e
-            self.v += w * w * dt * e
+            self.vz += w * w * dt * e
             self.n_rejects = 0
         else:
             self.n_rejects += 1

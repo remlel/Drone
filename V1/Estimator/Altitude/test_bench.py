@@ -201,7 +201,7 @@ def run_filter(sim, cfg, p=None):
     v_hat = np.zeros(n)
     for k in range(n):
         z_hat[k] = filt.update(sim["roll"][k], sim["pitch"][k], sim["accel"][k], p[k], sim["dt"])
-        v_hat[k] = filt.v
+        v_hat[k] = filt.vz
 
     # Raw barometer altitude (same first-order conversion as in the filter)
     z_baro = H * (P_REF - p) / P_REF
