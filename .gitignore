@@ -49,3 +49,20 @@ Desktop.ini
 # Local configuration and credentials
 secrets/
 credentials.json
+
+# C++ compilation artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.exe
+
+# Build directories
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
