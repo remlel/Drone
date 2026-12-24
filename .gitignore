@@ -66,3 +66,6 @@ CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
 compile_commands.json
+
+# Dataset
+V1/Cpp/bench/data/

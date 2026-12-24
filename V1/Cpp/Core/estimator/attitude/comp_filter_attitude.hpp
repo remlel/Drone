@@ -4,25 +4,31 @@
 
 // Complementary roll/pitch filter (gyro integration + accelerometer correction).
 // Conventions: body frame U forward, V left, W up. Angles: [rad].
+
 class CompFilterAttitude {
 public:
+
+    // Constructor: attitude filter
     CompFilterAttitude(const AttitudeConfig& config, const AttitudeState& initial);
 
-    // One filter step. Returns the new estimate (unchanged if dt is inconsistent).
+    // Method: update of estimated state (imu must already be calibrated)
     AttitudeState update(const ImuMeasurement& imu, float dt);
 
-    const AttitudeState& state() const { return state_; }
+    // Getter: current filter state
+    const AttitudeState& state() const { return att_state_; }
 
 private:
+
+    // ---| Methods |---
+
     // Roll & pitch from the accelerometer alone (assumes the drone is at rest).
     static AttitudeState accelAngles(float au, float av, float aw);
-
-    // Gyro integration, small-angle approximation.
-    AttitudeState gyroSmallAngles(float gu, float gv, float dt) const;
 
     // Gyro integration, Euler angle kinematics.
     AttitudeState gyroEuler(float gu, float gv, float gw, float dt) const;
 
-    AttitudeConfig config_;   // trailing underscore = member variable
-    AttitudeState state_;
+    // ---| Member variables |---
+
+    AttitudeConfig config_;   
+    AttitudeState att_state_;
 };

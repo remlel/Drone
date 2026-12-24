@@ -41,7 +41,7 @@ class ComplementaryFilter:
         self.n_rejects = 0          # Consecutive barometer rejections
 
     def update(self, roll, pitch, accel, p, dt):
-        """Estimated roll & pitch angles [rad]; accel = (ax, ay, az) [m/s²]; Pressure [Pa]; dt [s]"""
+        """Estimated roll & pitch angles [rad]; accel = (au, av, aw) [m/s²]; Pressure [Pa]; dt [s]"""
 
         # Refusing update if time step unconsistent
         if dt <= 0.0 or dt > self.config.dt_max:

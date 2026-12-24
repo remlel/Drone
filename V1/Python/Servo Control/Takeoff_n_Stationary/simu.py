@@ -9,6 +9,7 @@ import matplotlib.pyplot as plt
 V1 = Path(__file__).resolve().parent         # .../Servo Control/Takeoff_n_Stationary
 ROOT = V1.parent.parent                      # Folder containing "Servo Control" and "Estimator" folder
 ESTIMATOR_DIR =  ROOT / "Estimator"          # Path to "Estimator folder"
+BENCH_DATA_DIR = ROOT.parent / "Cpp" / "bench" / "data"   # CSV exports replayed by the C++ bench (V1/Cpp/bench/data)
 
 
 # Every sub-folder of the estimator folder is added to the search path
@@ -77,6 +78,9 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
     log = {name: np.zeros(n) for name in names}
     log["F_cmd"] = np.zeros((n, 4))
     log["F_real"] = np.zeros((n, 4))
+    log["gyro"] = np.zeros((n, 3))     # gu, gv, gw [rad/s] (raw measurements given to the estimators)
+    log["accel"] = np.zeros((n, 3))    # au, av, aw [m/s²] (raw measurements given to the estimators)
+    log["p"] = np.zeros(n)             # pressure [Pa] (raw measurement given to the altitude estimator)
 
     # Simulation loop
     for k in range(n):
@@ -104,6 +108,7 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
 
         # Logs of this step (real state before the step, estimates and commands computed from it)
         log["t"][k] = t
+        log["gyro"][k], log["accel"][k], log["p"][k] = gyro, accel, pressure
         log["z_c"][k], log["z"][k], log["z_est"][k] = z_c, vertical.z, z_est
         log["vz"][k], log["vz_est"][k] = vertical.vz, vz_est
         log["roll"][k], log["roll_est"][k] = attitude.roll, roll_est
@@ -122,6 +127,23 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
     log["config"] = config
 
     return log
+
+
+
+def export_bench(log: dict, filename: str):
+    """Writes the estimators' inputs and Python outputs of one simulation to a CSV, replayed by the C++ bench."""
+
+    BENCH_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    n = len(log["t"])
+
+    columns = np.column_stack([
+        log["t"], np.full(n, DT),                                           # time [s], time step [s]
+        log["gyro"], log["accel"], log["p"],                                # inputs: gu, gv, gw, au, av, aw, p
+        log["roll_est"], log["pitch_est"], log["z_est"], log["vz_est"],     # Python outputs
+    ])
+    header = "t,dt,gu,gv,gw,au,av,aw,p,roll_est,pitch_est,z_est,vz_est"
+
+    np.savetxt(BENCH_DATA_DIR / filename, columns, delimiter=",", fmt="%.9g", header=header, comments="")
 
 
 
@@ -193,10 +215,12 @@ def main():
 
     # Simulation 1: nominal take-off, drone level on the ground, motors off, no disturbance
     log_1 = run_simulation(z_init=0.0, roll_init=0.0, pitch_init=0.0, airborne=False)
+    export_bench(log_1, "takeoff_nominal.csv")
     plot_results(log_1, "Simulation 1 - Nominal take-off (level, on the ground)", "simu_takeoff_nominal.png")
 
     # Simulation 2: recovery during the climb. The drone starts already in the air (1 m), tilted, at rest, motors at hover thrust
     log_2 = run_simulation(z_init=1.0, roll_init=math.radians(15), pitch_init=math.radians(-10), airborne=True)
+    export_bench(log_2, "takeoff_tilted.csv")
     plot_results(log_2, "Simulation 2 - Recovery from a tilted attitude while climbing", "simu_takeoff_tilted.png")
 
     plt.show()
