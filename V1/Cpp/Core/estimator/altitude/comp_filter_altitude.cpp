@@ -8,6 +8,8 @@
 CompFilterAltitude::CompFilterAltitude(const AltitudeConfig& config, const AltitudeState& initial)
     : config_(config), alt_state_(initial) {}
 
+// ---| Method |---
+
 AltitudeState CompFilterAltitude::update(const AttitudeState& attitude, const ImuMeasurement& imu, const BaroMeasurement& baro, float dt){
     // Refusing update if time step unconsistent
     if (dt <= 0.0f || dt > config_.dt_max){

@@ -10,6 +10,7 @@
 
 // ---| Core/ |---
 #include "estimator/imu_calibration.hpp"                     // ImuCalibration, applyCalibration
+#include "common/math_utils.hpp"                             // kDegToRad
 #include "common/io_types.hpp"                               // ImuMeasurement, BaroMeasurement, AttitudeState, AltitudeState
 #include "estimator/attitude/comp_filter_attitude.hpp"       // CompFilterAttitude
 #include "estimator/altitude/comp_filter_altitude.hpp"       // CompFilterAltitude
@@ -21,7 +22,6 @@
 #include <sstream>      // std::stringstream (cut a line into cells)
 #include <string>       // std::string, std::getline, std::stof
 
-constexpr float kDegToRad = 3.14159265f / 180.0f;
 
 // Reads the next cell of a CSV line (until the next comma) and converts it to a float.
 static float nextFloat(std::stringstream& stream_line) {
