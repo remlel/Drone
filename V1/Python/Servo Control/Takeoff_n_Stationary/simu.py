@@ -74,7 +74,7 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
     # Logs
     n = int(T_END / DT)
     names = ["t", "z_c", "z", "z_est", "vz", "vz_est", "roll", "roll_est", "pitch", "pitch_est",
-             "T_raw", "T_app", "T_real"]
+             "T_raw", "T_app", "T_real", "Mu", "Mv"]
     log = {name: np.zeros(n) for name in names}
     log["F_cmd"] = np.zeros((n, 4))
     log["F_real"] = np.zeros((n, 4))
@@ -114,6 +114,7 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
         log["roll"][k], log["roll_est"][k] = attitude.roll, roll_est
         log["pitch"][k], log["pitch_est"][k] = attitude.pitch, pitch_est
         log["T_raw"][k], log["T_app"][k] = T_raw, sum(F_cmd)
+        log["Mu"][k], log["Mv"][k] = Mu, Mv
         log["F_cmd"][k] = F_cmd
 
         # 4. Motors and real dynamics
@@ -126,12 +127,19 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
 
     log["config"] = config
 
+    # Scenario parameters, needed by the C++ replay to build the same filters and references [m, rad, m/s]
+    log["scenario"] = {"z_init": z_init, "roll_init": roll_init, "pitch_init": pitch_init,
+                       "z_target": Z_TARGET, "climb_rate": CLIMB_RATE, "roll_c": ROLL_TARGET, "pitch_c": PITCH_TARGET}
+
     return log
 
 
 
-def export_bench(log: dict, filename: str):
-    """Writes the estimators' inputs and Python outputs of one simulation to a CSV, replayed by the C++ bench."""
+def export_bench(log: dict, name: str):
+    """Writes one simulation for the C++ replay bench, in BENCH_DATA_DIR:
+    - <name>.csv          : one line per step = inputs of the embedded code, then Python outputs (suffix _py)
+    - <name>_scenario.csv : one line = initial state and references of the simulation
+    The output columns (roll .. F4) are in the same order as the C++ ones (suffix _cpp) written by replay_main.cpp."""
 
     BENCH_DATA_DIR.mkdir(parents=True, exist_ok=True)
     n = len(log["t"])
@@ -139,11 +147,17 @@ def export_bench(log: dict, filename: str):
     columns = np.column_stack([
         log["t"], np.full(n, DT),                                           # time [s], time step [s]
         log["gyro"], log["accel"], log["p"],                                # inputs: gu, gv, gw, au, av, aw, p
-        log["roll_est"], log["pitch_est"], log["z_est"], log["vz_est"],     # Python outputs
+        log["roll_est"], log["pitch_est"], log["z_est"], log["vz_est"],     # Python outputs: estimators
+        log["z_c"], log["T_raw"], log["Mu"], log["Mv"], log["F_cmd"],       # Python outputs: control (F_cmd = 4 columns)
     ])
-    header = "t,dt,gu,gv,gw,au,av,aw,p,roll_est,pitch_est,z_est,vz_est"
+    header = ("t,dt,gu,gv,gw,au,av,aw,p,"
+              "roll_py,pitch_py,z_py,vz_py,"
+              "z_c_py,T_raw_py,Mu_py,Mv_py,F1_py,F2_py,F3_py,F4_py")
+    np.savetxt(BENCH_DATA_DIR / f"{name}.csv", columns, delimiter=",", fmt="%.9g", header=header, comments="")
 
-    np.savetxt(BENCH_DATA_DIR / filename, columns, delimiter=",", fmt="%.9g", header=header, comments="")
+    scenario = log["scenario"]
+    np.savetxt(BENCH_DATA_DIR / f"{name}_scenario.csv", [list(scenario.values())], delimiter=",", fmt="%.9g",
+               header=",".join(scenario.keys()), comments="")
 
 
 
@@ -215,12 +229,12 @@ def main():
 
     # Simulation 1: nominal take-off, drone level on the ground, motors off, no disturbance
     log_1 = run_simulation(z_init=0.0, roll_init=0.0, pitch_init=0.0, airborne=False)
-    export_bench(log_1, "takeoff_nominal.csv")
+    export_bench(log_1, "takeoff_nominal")
     plot_results(log_1, "Simulation 1 - Nominal take-off (level, on the ground)", "simu_takeoff_nominal.png")
 
     # Simulation 2: recovery during the climb. The drone starts already in the air (1 m), tilted, at rest, motors at hover thrust
     log_2 = run_simulation(z_init=1.0, roll_init=math.radians(15), pitch_init=math.radians(-10), airborne=True)
-    export_bench(log_2, "takeoff_tilted.csv")
+    export_bench(log_2, "takeoff_tilted")
     plot_results(log_2, "Simulation 2 - Recovery from a tilted attitude while climbing", "simu_takeoff_tilted.png")
 
     plt.show()
