@@ -7,6 +7,7 @@ struct ConfigDrone {
     float m_drone = 1.0f;                       // Mass of drone [kg]
     float baseline_angle = 45.0f * kDegToRad;   // Angle between motor 1 and V [rad]
     float baseline_length = 0.15f;              // Distance between motors and center of gravity [m]
+    float k_yaw = 0.011f;                       // Yaw reaction torque / thrust of a propeller [m] (estimate)
     float T_max = 20.0f;                        // Maximum total thrust [N]
 
     // Maximum thrust of one motor [N]

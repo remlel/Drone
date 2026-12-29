@@ -37,10 +37,12 @@ TorqueCommand AttitudeController::controller_output(const AttitudeReference& ref
     // Secondary errors
     const float error_p = p_c - p;
     const float error_q = q_c - q;
+    const float error_r = -r;           // Yaw rate command r_c = 0
 
     // Desired moments to reach desired body rates, deduced from PID (derivative term acts on the measured rate)
     const float Mu = gains_.Kp_rate * error_p + gains_.Ki_rate * sum_error_p_ - gains_.Kd_rate * (p - prev_p_) / dt;
     const float Mv = gains_.Kp_rate * error_q + gains_.Ki_rate * sum_error_q_ - gains_.Kd_rate * (q - prev_q_) / dt;
+    const float Mw = gains_.Kp_yaw * error_r + gains_.Ki_yaw * sum_error_r_;
 
     // Angle loop integrators update (clamped), memory of the measured rates, and memory of the rate loop step for the anti-windup
     const float s = gains_.sum_max;
@@ -50,12 +52,15 @@ TorqueCommand AttitudeController::controller_output(const AttitudeReference& ref
     prev_q_ = q;
     error_p_ = error_p;
     error_q_ = error_q;
+    error_r_ = error_r;
     Mu_cmd_ = Mu;
     Mv_cmd_ = Mv;
+    Mw_cmd_ = Mw;
 
     TorqueCommand M;
     M.Mu = Mu;
     M.Mv = Mv;
+    M.Mw = Mw;
     return M;
 }
 
@@ -68,5 +73,8 @@ void AttitudeController::anti_windup(const TorqueCommand& M_applied, float dt) {
     }
     if (error_q_ * (Mv_cmd_ - M_applied.Mv) <= 1e-6f) {
         sum_error_q_ += error_q_ * dt;
+    }
+    if (error_r_ * (Mw_cmd_ - M_applied.Mw) <= 1e-6f) {
+        sum_error_r_ += error_r_ * dt;
     }
 }

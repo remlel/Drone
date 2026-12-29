@@ -16,7 +16,8 @@ class ConfigDrone:
     Iw: float = 0.011                           # Moment of inertia about W (yaw axis) [kg.m^2]
     baseline_angle: float = math.radians(45)    # Angle between motor 1 and V
     baseline_length: float = 0.15               # Distance between motors and center of gravity [m] (6-8 inch propellers need at least ~0.14 m)
-    k_yaw: float = 0.016                        # Yaw reaction torque / thrust of a motor [m] (typical 0.01 to 0.02)
+    k_yaw: float = 0.011                        # Yaw reaction torque / thrust of a propeller [m]: k = D * C_P / (2*pi*C_T), with D = 0.127 m and C_P/C_T ~ 0.55 for a 5x4.3 propeller (estimate, 0.01 to 0.015)
+    Mw_dist: float = 0.005                      # External yaw disturbance [N.m] (simulation only: motor/propeller mismatch)
 
     # Drone motors
     T_max: float = 20.0           # Maximum total thrust [N] (thrust-to-weight ratio of about 2)
@@ -47,6 +48,9 @@ class ConfigAttitudeController:
     Kp_rate: float = 0.06         # [N.m/(rad/s)]  (= Iu * 10 rad/s: rate loop bandwidth ~10 rad/s, limited by the motor lag)
     Ki_rate: float = 0.1          # [N.m/rad]
     Kd_rate: float = 0.001        # [N.m/(rad/s^2)]
+    # Gains of the yaw rate loop (yaw rate error -> desired yaw moment), PI sized as a 2nd order: wn = 4 rad/s, damping 0.7
+    Kp_yaw: float = 0.062         # [N.m/(rad/s)]  (= 2 * 0.7 * wn * Iw)
+    Ki_yaw: float = 0.18          # [N.m/rad]      (= wn^2 * Iw)
 
     # Anti-windup
     sum_max: float = 0.5          # Clamp on the integrators of the angle loop (|sum| <= sum_max). The rate loop uses the conditional anti-windup instead
@@ -91,7 +95,7 @@ class AltitudeReference:
 
 class AttitudeController:
     """Cascade controller: angle loop (roll, pitch -> desired body rates p, q) then rate loop (p, q -> desired moments Mu, Mv).
-    The yaw is not controlled: Mw = 0 is imposed when distributing the thrusts (IndividualThrust).
+    The yaw angle is not controlled, only the yaw rate: r -> 0 by a PI (yaw rate loop -> desired moment Mw).
     Each step: controller_output(), then IndividualThrust, then anti_windup() with the moments really produced."""
     
     def __init__(self, config: ConfigDrone, gains: ConfigAttitudeController):
@@ -105,6 +109,7 @@ class AttitudeController:
         self.sum_error_pitch = 0.0
         self.sum_error_p = 0.0
         self.sum_error_q = 0.0
+        self.sum_error_r = 0.0
 
         # Previous measured rates, for the derivative term (acts on the measurement, no derivative kick)
         self.prev_p = 0.0
@@ -113,11 +118,13 @@ class AttitudeController:
         # Last step of the rate loop, kept for the anti-windup (errors and moments commanded before saturation)
         self.error_p = 0.0
         self.error_q = 0.0
+        self.error_r = 0.0
         self.Mu_cmd = 0.0
         self.Mv_cmd = 0.0
+        self.Mw_cmd = 0.0 
 
     def controller_output(self, roll_c: float, roll_est: float, pitch_c: float, pitch_est: float, dt: float, p: float, q: float, r: float):
-        """Returns the desired moments Mu, Mv [N.m] from the attitude command, the attitude estimates and the measured body rates."""
+        """Returns the desired moments Mu, Mv, Mw [N.m] from the attitude command, the attitude estimates and the measured body rates."""
 
         # Primary errors
         error_roll = roll_c - roll_est
@@ -134,10 +141,12 @@ class AttitudeController:
         # Secondary errors
         error_p = p_c - p
         error_q = q_c - q
+        error_r = - r                   # Yaw rate command r_c = 0
 
         # Desired moments to reach desired body rates, deduced from PID (derivative term acts on the measured rate)
         Mu = self.gains.Kp_rate * error_p + self.gains.Ki_rate * self.sum_error_p - self.gains.Kd_rate * (p - self.prev_p)/dt
         Mv = self.gains.Kp_rate * error_q + self.gains.Ki_rate * self.sum_error_q - self.gains.Kd_rate * (q - self.prev_q)/dt
+        Mw = self.gains.Kp_yaw * error_r + self.gains.Ki_yaw * self.sum_error_r
 
         # Angle loop integrators update (clamped), memory of the measured rates, and memory of the rate loop step for the anti-windup
         s = self.gains.sum_max
@@ -147,12 +156,14 @@ class AttitudeController:
         self.prev_q = q
         self.error_p = error_p
         self.error_q = error_q
+        self.error_r = error_r
         self.Mu_cmd = Mu
         self.Mv_cmd = Mv
+        self.Mw_cmd = Mw
 
-        return Mu, Mv
+        return Mu, Mv, Mw
 
-    def anti_windup(self, Mu_applied: float, Mv_applied: float, dt: float):
+    def anti_windup(self, Mu_applied: float, Mv_applied: float, Mw_applied: float, dt: float):
         """Updates the rate loop integrals, knowing the moments really produced by the saturated thrusts [N.m] (IndividualThrust.applied_moments).
         Integrates only if not saturated, or if the error pulls the output back out of saturation (error * (commanded - applied) <= 0)."""
 
@@ -160,6 +171,8 @@ class AttitudeController:
             self.sum_error_p += self.error_p * dt
         if self.error_q * (self.Mv_cmd - Mv_applied) <= 1e-12:
             self.sum_error_q += self.error_q * dt
+        if self.error_r * (self.Mw_cmd - Mw_applied) <= 1e-12:
+            self.sum_error_r += self.error_r * dt
 
 
 
@@ -213,14 +226,14 @@ class IndividualThrust:
         self.d = self.config.baseline_length
         self.a = self.config.baseline_angle
 
-    def individual_output(self, Mu: float, Mv: float, T_total: float):
+    def individual_output(self, Mu: float, Mv: float, Mw: float, T_total: float):
         """Assigns the desired thrust for each motor individually based on the desired moments, total thrust and saturation."""
 
-        # Computing required thrust for each motor based on 4 constraints : 3 moments (Mw = 0) & total thrust    
-        F1 = T_total/4 + Mu/(4*self.d*math.cos(self.a)) - Mv/(4*self.d*math.sin(self.a))
-        F2 = T_total/4 + Mu/(4*self.d*math.cos(self.a)) + Mv/(4*self.d*math.sin(self.a))
-        F3 = T_total/4 - Mu/(4*self.d*math.cos(self.a)) + Mv/(4*self.d*math.sin(self.a))
-        F4 = T_total/4 - Mu/(4*self.d*math.cos(self.a)) - Mv/(4*self.d*math.sin(self.a))
+        # Computing required thrust for each motor based on 4 constraints : 3 moments & total thrust
+        F1 = T_total/4 + Mu/(4*self.d*math.cos(self.a)) - Mv/(4*self.d*math.sin(self.a)) + Mw/(4*self.config.k_yaw)
+        F2 = T_total/4 + Mu/(4*self.d*math.cos(self.a)) + Mv/(4*self.d*math.sin(self.a)) - Mw/(4*self.config.k_yaw)
+        F3 = T_total/4 - Mu/(4*self.d*math.cos(self.a)) + Mv/(4*self.d*math.sin(self.a)) + Mw/(4*self.config.k_yaw)
+        F4 = T_total/4 - Mu/(4*self.d*math.cos(self.a)) - Mv/(4*self.d*math.sin(self.a)) - Mw/(4*self.config.k_yaw)
 
         # Applying saturation if required
         F1, F2, F3, F4 = self.saturation(F1, F2, F3, F4)
@@ -232,8 +245,9 @@ class IndividualThrust:
 
         Mu = self.d*math.cos(self.a)*(F1 + F2 - F3 - F4)
         Mv = self.d*math.sin(self.a)*(-F1 + F2 + F3 - F4)
+        Mw = self.config.k_yaw * (F1 - F2 + F3 - F4)
 
-        return Mu, Mv
+        return Mu, Mv, Mw
 
     def saturation(self, F1: float, F2: float, F3: float, F4: float):
         """Saturation handling method. Constraint : 0 <= Fi <= F_max (limit of one motor). This method prioritizes the moments over total thrust."""
@@ -332,6 +346,7 @@ class AttitudeDynamics:
         self.d = config.baseline_length
         self.a = config.baseline_angle
         self.k = config.k_yaw
+        self.Mw_dist = config.Mw_dist
 
         # Moments of inertia [kg.m^2]
         self.Iu = config.Iu
@@ -344,7 +359,7 @@ class AttitudeDynamics:
         # Calculating associated moments (yaw moment = reaction torque of the propellers, motors 1 & 3 turn one way, 2 & 4 the other way)
         Mu = self.d*math.cos(self.a)*(T1 + T2 - T3 - T4)
         Mv = self.d*math.sin(self.a)*(-T1 + T2 + T3 - T4)
-        Mw = self.k*(T1 - T2 + T3 - T4)
+        Mw = self.k*(T1 - T2 + T3 - T4) + self.Mw_dist
 
         # Calculating real body speeds based on angular momentum theorem
         p = self.p + (Mu - (self.Iw-self.Iv)*self.q*self.r)*dt/self.Iu

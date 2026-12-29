@@ -74,7 +74,7 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
     # Logs
     n = int(T_END / DT)
     names = ["t", "z_c", "z", "z_est", "vz", "vz_est", "roll", "roll_est", "pitch", "pitch_est",
-             "T_raw", "T_app", "T_real", "Mu", "Mv"]
+             "T_raw", "T_app", "T_real", "Mu", "Mv", "Mw", "r"]
     log = {name: np.zeros(n) for name in names}
     log["F_cmd"] = np.zeros((n, 4))
     log["F_real"] = np.zeros((n, 4))
@@ -101,8 +101,8 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
         roll_c = ref_att.step_command(t)[0]
         pitch_c = ref_att.step_command(t)[1]
         T_raw = alt_ctrl.controller_output(z_c, z_est, vz_est, roll_est, pitch_est, DT)
-        Mu, Mv = att_ctrl.controller_output(roll_c, roll_est, pitch_c, pitch_est, DT, *gyro)
-        F_cmd = mixer.individual_output(Mu, Mv, T_raw)
+        Mu, Mv, Mw = att_ctrl.controller_output(roll_c, roll_est, pitch_c, pitch_est, DT, *gyro)
+        F_cmd = mixer.individual_output(Mu, Mv, Mw, T_raw)
         alt_ctrl.anti_windup(sum(F_cmd), DT)
         att_ctrl.anti_windup(*mixer.applied_moments(*F_cmd), DT)
 
@@ -113,8 +113,9 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
         log["vz"][k], log["vz_est"][k] = vertical.vz, vz_est
         log["roll"][k], log["roll_est"][k] = attitude.roll, roll_est
         log["pitch"][k], log["pitch_est"][k] = attitude.pitch, pitch_est
+        log["r"][k] = attitude.r
         log["T_raw"][k], log["T_app"][k] = T_raw, sum(F_cmd)
-        log["Mu"][k], log["Mv"][k] = Mu, Mv
+        log["Mu"][k], log["Mv"][k], log["Mw"][k] = Mu, Mv, Mw
         log["F_cmd"][k] = F_cmd
 
         # 4. Motors and real dynamics
@@ -148,11 +149,11 @@ def export_bench(log: dict, name: str):
         log["t"], np.full(n, DT),                                           # time [s], time step [s]
         log["gyro"], log["accel"], log["p"],                                # inputs: gu, gv, gw, au, av, aw, p
         log["roll_est"], log["pitch_est"], log["z_est"], log["vz_est"],     # Python outputs: estimators
-        log["z_c"], log["T_raw"], log["Mu"], log["Mv"], log["F_cmd"],       # Python outputs: control (F_cmd = 4 columns)
+        log["z_c"], log["T_raw"], log["Mu"], log["Mv"], log["Mw"], log["F_cmd"],  # Python outputs: control (F_cmd = 4 columns)
     ])
     header = ("t,dt,gu,gv,gw,au,av,aw,p,"
               "roll_py,pitch_py,z_py,vz_py,"
-              "z_c_py,T_raw_py,Mu_py,Mv_py,F1_py,F2_py,F3_py,F4_py")
+              "z_c_py,T_raw_py,Mu_py,Mv_py,Mw_py,F1_py,F2_py,F3_py,F4_py")
     np.savetxt(BENCH_DATA_DIR / f"{name}.csv", columns, delimiter=",", fmt="%.9g", header=header, comments="")
 
     scenario = log["scenario"]
@@ -168,7 +169,7 @@ def plot_results(log: dict, title: str, filename: str):
     t = log["t"]
     deg = 180.0 / math.pi
 
-    fig, axs = plt.subplots(3, 2, figsize=(14, 10), sharex=True)
+    fig, axs = plt.subplots(4, 2, figsize=(14, 12), sharex=True)
     fig.suptitle(title, fontsize=14, weight="bold")
 
     # Altitude
@@ -205,7 +206,6 @@ def plot_results(log: dict, title: str, filename: str):
     ax.axhline(config.F_max, color="r", ls=":", label="$F_{max}$")
     ax.axhline(0.0, color="r", ls=":")
     ax.set_ylabel("Motor thrusts [N]")
-    ax.set_xlabel("Time [s]")
 
     # Total thrust: what the altitude controller asks, what the saturated motors are commanded, what they really deliver
     ax = axs[2, 1]
@@ -215,6 +215,19 @@ def plot_results(log: dict, title: str, filename: str):
     ax.axhline(config.m_drone * G, color="k", ls="--", label="weight $mg$")
     ax.axhline(config.T_max, color="r", ls=":", label="$T_{max}$")
     ax.set_ylabel("Total thrust [N]")
+
+    # Yaw rate: commanded to 0 (the yaw angle is free, only its rate is damped)
+    ax = axs[3, 0]
+    ax.axhline(0.0, color="k", ls="--", label="command")
+    ax.plot(t, log["r"] * deg, label="real yaw rate $r$")
+    ax.set_ylabel("Yaw rate [deg/s]")
+    ax.set_xlabel("Time [s]")
+
+    # Yaw moment commanded by the yaw rate loop; at steady state it should cancel the disturbance (-Mw_dist)
+    ax = axs[3, 1]
+    ax.plot(t, log["Mw"], label="commanded $M_w$")
+    ax.axhline(-config.Mw_dist, color="r", ls="--", label="$-M_w^{dist}$ (cancels the disturbance)")
+    ax.set_ylabel("Yaw moment [N.m]")
     ax.set_xlabel("Time [s]")
 
     for ax in axs.flat:

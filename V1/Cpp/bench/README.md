@@ -43,11 +43,11 @@ Two scenarios of `simu.py`, 15 s at 200 Hz (3000 steps): nominal take-off, and r
 
 | Signal | Max error (tilted) | Relative to signal range |
 |---|---|---|
-| Roll / Pitch | 1.0e-5 / 2.4e-6 deg | < 1e-6 |
-| Altitude / Vertical velocity | 6.8e-5 m / 4.4e-5 m/s | ~3e-5 |
+| Roll / Pitch | 4.8e-6 / 1.3e-6 deg | < 1e-6 |
+| Altitude / Vertical velocity | 6.7e-5 m / 4.4e-5 m/s | ~3e-5 |
 | Raw total thrust | 4.2e-4 N | 1.8e-4 |
-| Moments Mu / Mv | 5.1e-8 / 1.9e-8 N.m | < 1e-6 |
-| Motor thrusts F1..F4 | 1.0e-4 N | < 2e-4 |
+| Moments Mu / Mv / Mw | 3.1e-8 / 1.6e-8 / 7.4e-9 N.m | < 1e-6 |
+| Motor thrusts F1..F4 | 1.1e-4 N | < 2e-4 |
 
 Nominal take-off: same orders of magnitude or lower. All signals pass the verdict (relative error < 1e-3).
 

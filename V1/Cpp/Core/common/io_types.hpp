@@ -45,6 +45,7 @@ struct AltitudeReference {
 struct TorqueCommand {
     float Mu = 0.0f;        // N.m
     float Mv = 0.0f;        // N.m
+    float Mw = 0.0f;        // N.m
 };
 
 struct ThrustCommand {

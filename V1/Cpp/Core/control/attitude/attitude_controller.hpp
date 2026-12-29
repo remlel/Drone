@@ -4,7 +4,7 @@
 
 
 // Cascade controller: angle loop (roll, pitch -> desired body rates p, q) then rate loop (p, q -> desired moments Mu, Mv).
-// The yaw is not controlled: Mw = 0 is imposed by the Mixer.
+// The yaw angle is not controlled, only the yaw rate: r -> 0 by a PI (yaw rate loop -> desired moment Mw).
 // Each step: controller_output(), then Mixer, then anti_windup() with the moments really produced (Mixer::applied_moments).
 class AttitudeController {
 public:
@@ -28,6 +28,7 @@ private:
     float sum_error_pitch_ = 0.0f;
     float sum_error_p_ = 0.0f;
     float sum_error_q_ = 0.0f;
+    float sum_error_r_ = 0.0f;
 
     // Previous measured rates, for the derivative term (acts on the measurement, no derivative kick) [rad/s]
     float prev_p_ = 0.0f;
@@ -36,6 +37,8 @@ private:
     // Last step of the rate loop, kept for the anti-windup (errors [rad/s] and moments commanded before saturation [N.m])
     float error_p_ = 0.0f;
     float error_q_ = 0.0f;
+    float error_r_ = 0.0f;
     float Mu_cmd_ = 0.0f;
     float Mv_cmd_ = 0.0f;
+    float Mw_cmd_ = 0.0f;
 };

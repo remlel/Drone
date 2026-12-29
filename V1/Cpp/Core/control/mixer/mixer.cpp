@@ -8,21 +8,23 @@
 Mixer::Mixer(const ConfigDrone& config)
     : arm_u_(config.baseline_length * std::cos(config.baseline_angle)),
       arm_v_(config.baseline_length * std::sin(config.baseline_angle)),
+      k_yaw_(config.k_yaw),
       F_limit_(config.F_max()) {}
 
 // ---| Methods |---
 
 MotorThrusts Mixer::individual_output(const TorqueCommand& M, const ThrustCommand& T) const {
 
-    // Computing required thrust for each motor based on 4 constraints : 3 moments (Mw = 0) & total thrust
+    // Computing required thrust for each motor based on 4 constraints : 3 moments & total thrust
     const float fT = T.T / 4.0f;                // Collective part
     const float fu = M.Mu / (4.0f * arm_u_);    // Differential part creating Mu
     const float fv = M.Mv / (4.0f * arm_v_);    // Differential part creating Mv
+    const float fw = M.Mw / (4.0f * k_yaw_);    // Differential part creating Mw (motors 1 & 3 vs 2 & 4)
 
-    const std::array<float, 4> F = {fT + fu - fv,
-                                    fT + fu + fv,
-                                    fT - fu + fv,
-                                    fT - fu - fv};
+    const std::array<float, 4> F = {fT + fu - fv + fw,
+                                    fT + fu + fv - fw,
+                                    fT - fu + fv + fw,
+                                    fT - fu - fv - fw};
 
     // Applying saturation if required
     MotorThrusts out;
@@ -37,6 +39,7 @@ TorqueCommand Mixer::applied_moments(const MotorThrusts& thrusts) const {
     TorqueCommand M;
     M.Mu = arm_u_ * (F[0] + F[1] - F[2] - F[3]);
     M.Mv = arm_v_ * (-F[0] + F[1] + F[2] - F[3]);
+    M.Mw = k_yaw_ * (F[0] - F[1] + F[2] - F[3]);
     return M;
 }
 

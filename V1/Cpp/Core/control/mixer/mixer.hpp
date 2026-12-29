@@ -22,5 +22,6 @@ private:
     // Member variables (computed once in the constructor: they never change)
     float arm_u_;       // Lever arm of the thrusts about U: d * cos(a) [m]
     float arm_v_;       // Lever arm of the thrusts about V: d * sin(a) [m]
+    float k_yaw_;       // Yaw reaction torque / thrust of a propeller [m]
     float F_limit_;     // Maximum thrust of one motor [N]
 };

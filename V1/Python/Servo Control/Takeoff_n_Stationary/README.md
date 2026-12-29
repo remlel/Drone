@@ -10,7 +10,7 @@ This folder contains the first version (V1) of the flight control of the drone: 
 
 Unlike the previous variant, which only controlled the altitude with no stabilisation and no estimation, the controllers here only see the **estimated** state, produced by our own complementary filters from noisy gyroscope, accelerometer and barometer measurements.
 
-The yaw is not controlled (no magnetometer): only the roll, the pitch and the altitude are regulated. The target altitude is reached through a ramp of limited climb rate.
+The roll, the pitch and the altitude are regulated. The yaw angle is not (no magnetometer), but the yaw rate measured by the gyroscope is held at zero, so that a reaction torque mismatch between the propellers (simulated by a constant yaw disturbance) does not make the drone spin. The target altitude is reached through a ramp of limited climb rate.
 
 ## Simulation 1 – Nominal take-off
 
@@ -20,7 +20,8 @@ The drone starts on the ground, level, with the motors off, and takes off to the
 
 - **Altitude**: the drone follows the ramp with about one second of lag, overshoots the target by roughly 0.4 m, then comes back to it slowly. The overshoot comes from the integral term, which accumulates while the drone lags behind the ramp. The estimated altitude and vertical speed follow the real ones closely.
 - **Attitude**: the roll and pitch stay within about ±0.1°. At this scale, the estimated curves are mostly the **noise of the estimator**, the real angles moving much less.
-- **Thrust**: the total thrust goes slightly above the weight during the climb, then settles around it. The four motors get almost the same command and are far from their limits, so no saturation occurs.
+- **Thrust**: the total thrust goes slightly above the weight during the climb, then settles around it. The motors are far from their limits, so no saturation occurs. Their commands form two pairs (1 & 3, 2 & 4) about 0.2 N apart: this is the differential thrust that produces the yaw moment cancelling the disturbance.
+- **Yaw rate**: a short peak of about 3.5°/s while the integral builds up, then the yaw rate stays at zero, the commanded yaw moment settling on the opposite of the disturbance.
 
 ## Simulation 2 – Recovery from a tilted attitude while climbing
 
@@ -29,11 +30,11 @@ The drone starts in the air (1 m), at rest, with a roll of 15° and a pitch of �
 ![Recovery](Uploads/recovery.png)
 
 - **Attitude**: both angles are brought back to zero in about one second, with a small overshoot of about 1°, and then stay there. The estimated angles follow the real ones well during this large motion.
-- **Motors**: the four commands differ at the beginning to create the correcting moments, then merge. They stay within the limits.
+- **Motors**: the four commands differ at the beginning to create the correcting moments, then settle on the two pairs of the yaw compensation. They stay within the limits.
 - **Altitude**: the climb is slightly slowed down by the tilt, which reduces the vertical component of the thrust, then the altitude behaves as in the nominal case (overshoot of about 0.3 m, then convergence).
 
 ## Conclusion
 
-These two simulations complete the first step of phase 1: **take-off, stabilisation and altitude hold**, with the whole chain running on our own implementations (control laws, estimators, motor and dynamics models). The loop is stable in the nominal case and recovers a large initial tilt quickly.
+These two simulations complete the first step of phase 1: **take-off, stabilisation and altitude hold**, with the whole chain running on our own implementations (control laws, estimators, motor and dynamics models). The loop is stable in the nominal case, recovers a large initial tilt quickly, and rejects a constant yaw disturbance.
 
-Limits to keep in mind: the simulation is idealised (inertias, motor constants and noise levels are estimates, no aerodynamics, no horizontal motion), the saturations and anti-windup are not stressed in these scenarios, and the altitude overshoot could be reduced (lower integral gain or feedforward of the ramp speed).
+Limits to keep in mind: the simulation is idealised (inertias, motor constants, propeller torque coefficient $k_\psi$ and noise levels are estimates, no aerodynamics, no horizontal motion), the yaw disturbance is constant (even on the ground), the saturations and anti-windup are not stressed in these scenarios, and the altitude overshoot could be reduced (lower integral gain or feedforward of the ramp speed).

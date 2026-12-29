@@ -1,6 +1,6 @@
 # Control Loop – Formulas
 
-Theory of the V1 flight control: take-off to a given altitude, then stable hover, with roll and pitch stabilised and the yaw left free (no magnetometer). 
+Theory of the V1 flight control: take-off to a given altitude, then stable hover, with roll and pitch stabilised, the yaw rate damped and the yaw angle left free (no magnetometer). 
 
 ![Control loop](uploads/control_loop.png)
 
@@ -132,7 +132,7 @@ and the same for the pitch $\theta$.
 
 ### 4.3 From Euler angle rates to body rates
 
-The kinematic equations of section 2.4 are inverted, the measured yaw rate $\tilde r$ being used since the yaw is not controlled:
+The kinematic equations of section 2.4 are inverted, the measured yaw rate $\tilde r$ being used since the yaw angle is not controlled:
 
 $$\begin{aligned}
 q^c &= \frac{\dot\theta^c + \tilde r\sin\hat\phi}{\cos\hat\phi} \\
@@ -147,20 +147,47 @@ With $e_p = p^c - \tilde p$, the derivative acting on the measured rate (no deri
 
 $$M_u = K_p^{\omega}\,e_p + K_i^{\omega}\int e_p\,dt - K_d^{\omega}\,\dot{\tilde p}$$
 
-and the same for $M_v$ with $e_q = q^c - \tilde q$. The yaw moment is not controlled: $M_w = 0$ is imposed.
+and the same for $M_v$ with $e_q = q^c - \tilde q$.
+
+**Sizing.** The plant is $I_u\,\dot p = M_u$. With the proportional term alone, the closed loop is a first order of time constant $I_u / K_p^{\omega}$, so its bandwidth is
+
+$$\omega_c = \frac{K_p^{\omega}}{I_u}$$
+
+It must stay well below the motor bandwidth $1/\tau$ (the motor lag is neglected in this model) and well above the angle loop bandwidth $K_p^{\angle}$ (time-scale separation). $K_i^{\omega}$ rejects constant disturbances, with $K_i^{\omega}/K_p^{\omega} \ll \omega_c$ so as not to degrade the response. $K_d^{\omega}$ is a small damping term against the motor lag.
+
+### 4.5 Yaw rate loop
+
+The yaw angle cannot be estimated without a heading reference, but the yaw rate $r$ is measured by the gyroscope. Without control, any mismatch between the reaction torques of the propellers makes the drone spin. The yaw rate is therefore regulated to $r^c = 0$ (the yaw angle drifts slowly but is not held), with a PI:
+
+$$e_r = r^c - \tilde r, \qquad M_w = K_p^{\psi}\,e_r + K_i^{\psi}\int e_r\,dt$$
+
+There is no derivative term: the yaw axis does not need to be fast (see the authority limit below).
+
+**Sizing.** The plant is $I_w\,\dot r = M_w + M_w^{dist}$, where $M_w^{dist}$ is an unknown, roughly constant disturbance. The closed loop gives
+
+$$\frac{R(s)}{M_w^{dist}(s)} = \frac{s}{I_w\,s^2 + K_p^{\psi}\,s + K_i^{\psi}}, \qquad \omega_n = \sqrt{\frac{K_i^{\psi}}{I_w}}, \qquad \zeta = \frac{K_p^{\psi}}{2\sqrt{K_i^{\psi}\,I_w}}$$
+
+- The integral cancels a constant disturbance at steady state ($r \to 0$). With $K_p^{\psi}$ alone, $r_\infty = M_w^{dist}/K_p^{\psi}$.
+- The yaw authority is small, since the yaw moment only comes from the reaction torques ($k_\psi \ll d$). Around a collective thrust $\bar F$, the largest yaw moment the motors can produce is
+
+$$M_w^{max} = 4\,k_\psi\,\min\left(\bar F,\ F_{max} - \bar F\right)$$
+
+The disturbance can only be rejected if $|M_w^{dist}| < M_w^{max}$, and the gains are chosen so that the transients do not ask for much more than $M_w^{max}$: the yaw loop is slower than the roll and pitch rate loops.
 
 ## 5. Thrust distribution
 
 ### 5.1 Mixer
 
-The four equations of section 2.2 are inverted, with $M_w = 0$:
+The four equations of section 2.2 are inverted:
 
 $$\begin{aligned}
-F_1 &= \frac{T}{4} + \frac{M_u}{4\,d\cos\alpha} - \frac{M_v}{4\,d\sin\alpha} \\
-F_2 &= \frac{T}{4} + \frac{M_u}{4\,d\cos\alpha} + \frac{M_v}{4\,d\sin\alpha} \\
-F_3 &= \frac{T}{4} - \frac{M_u}{4\,d\cos\alpha} + \frac{M_v}{4\,d\sin\alpha} \\
-F_4 &= \frac{T}{4} - \frac{M_u}{4\,d\cos\alpha} - \frac{M_v}{4\,d\sin\alpha}
+F_1 &= \frac{T}{4} + \frac{M_u}{4\,d\cos\alpha} - \frac{M_v}{4\,d\sin\alpha} + \frac{M_w}{4\,k_\psi} \\
+F_2 &= \frac{T}{4} + \frac{M_u}{4\,d\cos\alpha} + \frac{M_v}{4\,d\sin\alpha} - \frac{M_w}{4\,k_\psi} \\
+F_3 &= \frac{T}{4} - \frac{M_u}{4\,d\cos\alpha} + \frac{M_v}{4\,d\sin\alpha} + \frac{M_w}{4\,k_\psi} \\
+F_4 &= \frac{T}{4} - \frac{M_u}{4\,d\cos\alpha} - \frac{M_v}{4\,d\sin\alpha} - \frac{M_w}{4\,k_\psi}
 \end{aligned}$$
+
+The yaw parts $\pm M_w/(4k_\psi)$ have a zero sum and produce no $M_u$ nor $M_v$. An error on $k_\psi$ therefore only changes the effective gain of the yaw loop, which the feedback tolerates.
 
 ### 5.2 Saturation with moment priority
 
@@ -176,7 +203,7 @@ $$s = \min\left(1,\ \frac{F_{max}}{\max_i \Delta_i - \min_i \Delta_i}\right), \q
 
 $$\delta = \min\left(\max\left(0,\ -\min_i F_i'\right),\ F_{max} - \max_i F_i'\right), \qquad F_i^{sat} = F_i' + \delta$$
 
-The offset changes the total thrust only, never the moments. The moments are therefore degraded only when $s < 1$, and the altitude is sacrificed first.
+The offset changes the total thrust only, never the moments. The moments are therefore degraded only when $s < 1$, and the altitude is sacrificed first. The yaw parts are differential parts like the others: when $s < 1$, the three moments are reduced in the same proportion.
 
 ## 6. Anti-windup
 
@@ -188,6 +215,7 @@ This reads as follows: without saturation $u^{raw} = u^{app}$ and the integral r
 
 - **Altitude**: $u = T$, with $T^{app} = \sum_i F_i^{sat}$ and $e = e_z$.
 - **Rate loop**: $u = M_u$ (resp. $M_v$), with the applied moments computed from $F_i^{sat}$ using section 2.2, and $e = e_p$ (resp. $e_q$).
+- **Yaw rate loop**: $u = M_w$, with $M_w^{app} = k_\psi(F_1 - F_2 + F_3 - F_4)$ computed from the final thrusts, and $e = e_r$.
 
 Unlike a simple clamp of the integral, this method does not limit the integral when the motors are not saturated, so it can still compensate a large constant disturbance.
 
@@ -195,9 +223,9 @@ Unlike a simple clamp of the integral, this method does not limit the integral w
 
 1. Altitude reference $z_c(t)$.
 2. Altitude controller gives $T^{raw}$.
-3. Attitude controller gives $(M_u, M_v)$.
+3. Attitude controller gives $(M_u, M_v, M_w)$.
 4. Mixer and saturation give $F_i^{sat}$.
-5. Anti-windup updates the integrals of the altitude and rate loops.
+5. Anti-windup updates the integrals of the altitude, rate and yaw rate loops.
 6. Motors give $F_i^{real}$.
 7. Dynamics give the new real state.
 8. Sensors give the measurements.

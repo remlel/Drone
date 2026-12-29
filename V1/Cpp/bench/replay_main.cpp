@@ -94,7 +94,7 @@ int main(int argc, char* argv[]) {
     output << std::setprecision(9);                     // same precision as the Python export
     output << "t,"
               "roll_cpp,pitch_cpp,z_cpp,vz_cpp,"
-              "z_c_cpp,T_raw_cpp,Mu_cpp,Mv_cpp,F1_cpp,F2_cpp,F3_cpp,F4_cpp\n";
+              "z_c_cpp,T_raw_cpp,Mu_cpp,Mv_cpp,Mw_cpp,F1_cpp,F2_cpp,F3_cpp,F4_cpp\n";
 
     // ---| 2. Creating calibration, estimators, references, controllers and mixer (once, before the loop) |---
     // Default configs = same values as the Python ones (to keep identical!)
@@ -168,7 +168,7 @@ int main(int argc, char* argv[]) {
         // Outputs (same order as the header)
         output << t << ','
                << att_state.roll << ',' << att_state.pitch << ',' << alt_state.alt << ',' << alt_state.vz << ','
-               << alt_ref.alt_c << ',' << T_raw.T << ',' << M_cmd.Mu << ',' << M_cmd.Mv << ','
+               << alt_ref.alt_c << ',' << T_raw.T << ',' << M_cmd.Mu << ',' << M_cmd.Mv << ',' << M_cmd.Mw << ','
                << F_cmd.F[0] << ',' << F_cmd.F[1] << ',' << F_cmd.F[2] << ',' << F_cmd.F[3] << '\n';
         n_lines++;
     }

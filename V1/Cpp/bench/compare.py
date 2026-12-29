@@ -27,6 +27,7 @@ SIGNALS = [
     ("T_raw", "Raw total thrust",  "N",   1.0),
     ("Mu",    "Moment Mu",         "N.m", 1.0),
     ("Mv",    "Moment Mv",         "N.m", 1.0),
+    ("Mw",    "Moment Mw",         "N.m", 1.0),
     ("F1",    "Thrust F1",         "N",   1.0),
     ("F2",    "Thrust F2",         "N",   1.0),
     ("F3",    "Thrust F3",         "N",   1.0),
@@ -76,9 +77,12 @@ def print_summary(name: str, py, errors: dict):
 def plot_errors(name: str, t, errors: dict):
     """One figure per scenario: grid of the errors over time (top row: estimators, then control)."""
 
-    fig, axes = plt.subplots(4, 3, figsize=(15, 10), sharex=True)
+    n_cols = 3
+    n_rows = -(-len(SIGNALS) // n_cols)                 # ceiling division
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(15, 2.4 * n_rows), sharex=True)
+    axes = axes.flatten()
 
-    for ax, (base, label, unit, scale) in zip(axes.flat, SIGNALS):
+    for ax, (base, label, unit, scale) in zip(axes, SIGNALS):
         err = errors[base] * scale
         ax.plot(t, err, lw=0.8)
         ax.set_title(f"{label} (max {err.max():.1e} {unit})", fontsize=9)
@@ -86,7 +90,11 @@ def plot_errors(name: str, t, errors: dict):
         ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
         ax.grid(alpha=0.3)
 
-    for ax in axes[-1]:
+    # Unused cells hidden; time axis labelled on the last used cell of each column
+    for ax in axes[len(SIGNALS):]:
+        ax.set_visible(False)
+    for ax in axes[len(SIGNALS) - n_cols:len(SIGNALS)]:
+        ax.xaxis.set_tick_params(labelbottom=True)
         ax.set_xlabel("Time [s]")
 
     fig.suptitle(f"{name}: |Python - C++|", fontsize=13, weight="bold")
