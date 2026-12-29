@@ -10,7 +10,8 @@ from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 
-DATA = Path(__file__).resolve().parent / "data"     # bench/data
+DATA = Path(__file__).resolve().parent / "data"         # bench/data (CSV, not versioned)
+FIGURES = Path(__file__).resolve().parent / "Uploads"   # bench/Uploads (figures used by the README, versioned)
 
 SCENARIOS = ["takeoff_nominal", "takeoff_tilted"]
 
@@ -90,6 +91,9 @@ def plot_errors(name: str, t, errors: dict):
 
     fig.suptitle(f"{name}: |Python - C++|", fontsize=13, weight="bold")
     fig.tight_layout()
+
+    FIGURES.mkdir(exist_ok=True)
+    fig.savefig(FIGURES / f"compare_{name}.png", dpi=110)
 
 
 
