@@ -39,7 +39,10 @@ V1/Cpp/               Portage C++17 du Python
     estimator/            imu_calibration + attitude/ + altitude/
     control/              config_drone + attitude/ + altitude/ (contrôleur, rampe) + mixer/
   bench/                banc de replay C++ vs Python (voir bench/README.md)
-  CMakeLists.txt        cibles drone_core (bibliothèque) et replay (PC)
+  probe/                sonde de taille ARM : flash / RAM de Core/ (voir probe/README.md)
+  cmake/                fichier toolchain arm-none-eabi (STM32F405)
+  cross_compilation.md  notions : chaîne de compilation, CMake, liaison, mémoire
+  CMakeLists.txt        cibles drone_core (bibliothèque), replay (PC) et size_probe (ARM)
 ```
 
 ## Conventions
@@ -50,7 +53,8 @@ V1/Cpp/               Portage C++17 du Python
 - Signaux échangés entre blocs = structs de `io_types.hpp`. Paramètres = structs `Config*` avec valeurs par défaut identiques au Python.
 - Méthodes `const` seulement si elles ne modifient pas l'état ; membres toujours initialisés.
 - Toute modification de la chaîne embarquée se valide par le banc : `simu.py` → `replay` → `compare.py` (colonnes `_py` / `_cpp`, erreur relative < 1e-3).
-- Build : CMake + GCC MSYS2 UCRT64 (`C:\msys64\ucrt64\bin`), dossier `V1/Cpp/build`.
+- Build PC : CMake + GCC MSYS2 UCRT64 (`C:\msys64\ucrt64\bin`), dossier `V1/Cpp/build`.
+- Build ARM : Arm GNU Toolchain 16.2 (`arm-none-eabi-g++`), dossier `V1/Cpp/build-arm`, configuré avec `"-DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake" -DCMAKE_BUILD_TYPE=Release` (guillemets obligatoires sous PowerShell). Après toute modification de `Core/`, vérifier qu'aucun `__aeabi_d*` (double), `malloc`, `_Znw` ou `__cxa_throw` n'apparaît dans `size_probe.elf`.
 
 ## Travailler avec Claude
 
@@ -63,7 +67,7 @@ V1/Cpp/               Portage C++17 du Python
 - [x] Estimateurs et commande conçus et validés en Python
 - [x] Portage C++ de toute la chaîne embarquée, validé par le banc (écart relatif < 2e-4, dû au float)
 - [x] Boucle de vitesse de yaw (PI sur r, k_psi estimé à 0.011 m), Python + C++ + banc
-- [ ] Compilation croisée ARM de `Core/` (`arm-none-eabi-g++`) : contraintes et taille mémoire
+- [x] Compilation croisée ARM de `Core/` : 9,4 Ko de flash (0,9 %, dont 5,7 Ko de `libm`), 296 o de RAM hors pile, ni double, ni tas, ni exceptions. Reste à mesurer sur carte : temps d'exécution et pile.
 - [ ] Mise en route de la carte avec Betaflight (sans hélices) : capteurs, ESC, sens des moteurs
 - [ ] Mesure du bruit et des biais réels (blackbox), réinjectés dans la simulation et le banc
 - [ ] Firmware maison, par étapes : LED, UART, IMU (SPI), baro, boucle 200 Hz, filtres, commande des moteurs, armement, failsafe

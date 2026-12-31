@@ -28,5 +28,15 @@ elseif(MSVC)
 endif()
 
 # Replay bench (PC only): runs the estimators of drone_core on the CSV exported by simu.py
-add_executable(replay bench/replay_main.cpp)
-target_link_libraries(replay PRIVATE drone_core)
+if(NOT CMAKE_CROSSCOMPILING)
+    add_executable(replay bench/replay_main.cpp)
+    target_link_libraries(replay PRIVATE drone_core)
+endif()
+
+# Size probe (ARM only): links the whole chain into an executable, to measure flash / RAM and check the linked symbols
+if(CMAKE_CROSSCOMPILING)
+    add_executable(size_probe probe/main.cpp)
+    target_link_libraries(size_probe PRIVATE drone_core)
+    target_link_options(size_probe PRIVATE "-Wl,-Map=size_probe.map")
+    set_target_properties(size_probe PROPERTIES SUFFIX ".elf")
+endif()
