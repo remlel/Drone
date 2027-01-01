@@ -30,6 +30,7 @@ La V1 doit poser les bases communes à la version finale : firmware, pilotes cap
 ## Organisation du dépôt
 
 ```
+Hardware/             Fiche de la carte (brochage, capteurs, orientation IMU) + sauvegardes Betaflight brutes
 V1/Python/            Référence : conception et simulation (validée)
   Estimator/            filtres complémentaires attitude & altitude (+ README, formulas.md)
   Servo Control/        commande + simulation boucle fermée (simu.py, command_loop.py)
@@ -68,15 +69,20 @@ V1/Cpp/               Portage C++17 du Python
 - [x] Portage C++ de toute la chaîne embarquée, validé par le banc (écart relatif < 2e-4, dû au float)
 - [x] Boucle de vitesse de yaw (PI sur r, k_psi estimé à 0.011 m), Python + C++ + banc
 - [x] Compilation croisée ARM de `Core/` : 9,4 Ko de flash (0,9 %, dont 5,7 Ko de `libm`), 296 o de RAM hors pile, ni double, ni tas, ni exceptions. Reste à mesurer sur carte : temps d'exécution et pile.
-- [ ] Mise en route de la carte avec Betaflight (sans hélices) : capteurs, ESC, sens des moteurs
-- [ ] Mesure du bruit et des biais réels (blackbox), réinjectés dans la simulation et le banc
-- [ ] Firmware maison, par étapes : LED, UART, IMU (SPI), baro, boucle 200 Hz, filtres, commande des moteurs, armement, failsafe
-- [ ] Liaison PC ↔ Pi ↔ FC, machine à états V1, heartbeat et failsafe
+- [x] Phase 1 matériel : FC seul sur USB avec Betaflight. Capteurs détectés et sains (ICM-42688-P, DPS310), brochage relevé, bruit au repos, sauvegarde usine, mode DFU vérifié avec pilote WinUSB (voir `Hardware/`).
+
+Chantiers suivants (janvier : FC seul ; châssis, moteurs et Pi en février) :
+- [ ] A. Calibration à l'armement : biais gyro + `p_ref` moyennés juste avant décollage, avec contrôle d'immobilité. Python → C++ → banc.
+- [ ] B. Firmware maison (FC seul sur USB) : LED, liaison PC, IMU (SPI), baro (I2C), boucle 200 Hz exécutant `Core/` sur capteurs réels, temps d'exécution et pile, calibration 6 faces de l'accéléromètre.
+- [ ] C. Protocole Pi ↔ FC et machine à états V1 (ARM / TAKEOFF / LAND / KILL, heartbeat, failsafe), testés avec le PC à la place de la Pi.
+- [ ] D. Phase 2 matériel (optionnelle, soudure XT60 + condensateur) : FC + ESC + batterie derrière le smoke stopper, lecture tension batterie, firmware de l'ESC.
+- [ ] E. Février : montage sur châssis, moteurs (sens, ordre, DShot), bruit moteurs en marche (blackbox, micro-SD) réinjecté dans la simulation, Pi réelle.
 - [ ] Premier vol V1
 
 ## Décisions
 
 - 2026-12-29 — Commande du vol dès la V1 : la Pi sert de « radiocommande ». PC ──Wi-Fi──► Pi ──UART──► FC. Commandes ARM / TAKEOFF / LAND / KILL ; heartbeat Pi → FC, failsafe si perdu (~0,5 s : atterrissage, ou coupure près du sol). Pas de déclenchement par minuteur. Même liaison que la version finale.
+- 2026-12-31 — Calibrations : biais gyro et `p_ref` mesurés à chaque armement (pas à la mise sous tension : dérive thermique et de pression entre-temps). Biais et échelle de l'accéléromètre mesurés une fois pour toutes par la méthode des 6 faces, avec le firmware maison, puis stockés.
 
 ## Questions ouvertes
 
