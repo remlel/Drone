@@ -33,11 +33,12 @@ La V1 doit poser les bases communes à la version finale : firmware, pilotes cap
 Hardware/             Fiche de la carte (brochage, capteurs, orientation IMU) + sauvegardes Betaflight brutes
 V1/Python/            Référence : conception et simulation (validée)
   Estimator/            filtres complémentaires attitude & altitude (+ README, formulas.md)
+    Calibration/          calibration à l'armement (biais gyro, p_ref) et application des biais IMU
   Servo Control/        commande + simulation boucle fermée (simu.py, command_loop.py)
 V1/Cpp/               Portage C++17 du Python
   Core/                 code embarquable
     common/               types d'échange (io_types), constantes (math_utils)
-    estimator/            imu_calibration + attitude/ + altitude/
+    estimator/            calibration/ (biais IMU, calibration à l'armement) + attitude/ + altitude/
     control/              config_drone + attitude/ + altitude/ (contrôleur, rampe) + mixer/
   bench/                banc de replay C++ vs Python (voir bench/README.md)
   probe/                sonde de taille ARM : flash / RAM de Core/ (voir probe/README.md)

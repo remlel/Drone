@@ -20,6 +20,8 @@ for d in [ESTIMATOR_DIR, *ESTIMATOR_DIR.rglob("*")]:
 from command_loop import *
 from comp_filter_roll_pitch import (ComplementaryFilter as AttitudeFilter, FilterConfig as AttitudeConfig)     # Estimates roll & pitch (gyro + accelerometer)
 from comp_filter_altitude import (ComplementaryFilter as AltitudeFilter, FilterConfig as AltitudeConfig)       # Estimates altitude (accelerometer + barometer)
+from arming_calibration import (ArmingCalibration, ConfigArmingCalibration)                                    # Measures gyro bias & reference pressure before take-off
+from imu_calibration import ImuCalibration                                                                     # Removes the IMU biases from the raw measurements
 
 
 
@@ -34,42 +36,67 @@ ROLL_TARGET = 0                    # Targeted roll [rad]
 PITCH_TARGET = 0                   # Targeted pitch [rad]
 CLIMB_RATE = 1.0                   # Maximum climb rate of the altitude reference [m/s]
 
-INIT_ESTIMATORS_AT_TRUTH = True    # True: the estimators start at the real initial state (isolates the controller behaviour)
+CALIB_TIMEOUT = 5.0                # Arming calibration abandoned if the drone is not still during this time [s]
 
 
 
-def build_estimators(alt_init, roll_init, pitch_init):
-    """Creates the two complementary filters. Adapt here if their constructors take arguments."""
+def calibrate_on_ground(sensors: Sensors, imu_calib: ImuCalibration, roll_ground: float, pitch_ground: float):
+    """Phase 1, before the flight: drone still on the ground (true rates = 0, z = 0, tilted as the ground), motors off.
+    Feeds the arming calibration until it is done and returns it (gyro_bias, p_ref, roll_init, pitch_init).
+    The accelerometer is corrected from its bias (known beforehand), the gyro not yet (its bias is what is measured).
+    In the firmware, this phase will be started by the ARM command and supervised by the state machine."""
+
+    calib = ArmingCalibration(ConfigArmingCalibration())
+
+    for _ in range(int(CALIB_TIMEOUT / DT)):
+        gyro_raw = sensors.gyroscope(0.0, 0.0, 0.0)
+        accel_raw = sensors.accelerometer(roll_ground, pitch_ground, 0.0)
+        pressure = sensors.barometer(0.0)
+        _, accel = imu_calib.apply_calibration(gyro_raw, accel_raw)
+        if calib.update(gyro_raw, accel, pressure):
+            return calib
+
+    raise RuntimeError("Arming calibration failed: the drone never stayed still long enough")
+
+
+
+def build_estimators(calib: ArmingCalibration):
+    """Creates the two complementary filters from the results of the arming calibration:
+    initial roll & pitch measured on the ground, altitude 0 at p_ref."""
     attitude_cfg = AttitudeConfig()
-    altitude_cfg = AltitudeConfig()
-    return AttitudeFilter(attitude_cfg, roll_init, pitch_init), AltitudeFilter(altitude_cfg, alt_init)
+    altitude_cfg = AltitudeConfig(p_ref=calib.p_ref)
+    return AttitudeFilter(attitude_cfg, calib.roll_init, calib.pitch_init), AltitudeFilter(altitude_cfg, 0.0)
 
 
 
-def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne: bool):
-    """Runs the closed loop (sensors -> estimators -> controllers -> motors -> dynamics) and returns the logged signals."""
+def run_simulation(roll_ground: float, pitch_ground: float):
+    """The drone starts on the ground, motors off, tilted as the ground (roll_ground, pitch_ground) [rad].
+    Phase 1: arming calibration. Phase 2: closed loop (sensors -> calibration -> estimators -> controllers -> motors -> dynamics).
+    Returns the logged signals of phase 2 (t = 0 at the start of the flight)."""
 
     config = ConfigDrone()
 
-    # Reference: ramp from z_init to Z_TARGET
-    ref_alt = AltitudeReference(Z_TARGET - z_init, CLIMB_RATE)
+    # Reference: ramp from the ground to Z_TARGET
+    ref_alt = AltitudeReference(Z_TARGET, CLIMB_RATE)
     ref_att = AttitudeReference(ROLL_TARGET, PITCH_TARGET)
 
     # Real system
     sensors = Sensors(config)
     motors = MotorModel(config)
-    vertical = VerticalDynamics(config, z_init=z_init)
-    attitude = AttitudeDynamics(config, roll_init=roll_init, pitch_init=pitch_init)
-    if airborne:
-        motors.F_real = [config.m_drone * G / 4] * 4       # Motors already spinning at the hover thrust
+    vertical = VerticalDynamics(config)
+    attitude = AttitudeDynamics(config, roll_init=roll_ground, pitch_init=pitch_ground)
 
     # Control
     alt_ctrl = AltitudeController(config, ConfigAltitudeController())
     att_ctrl = AttitudeController(config, ConfigAttitudeController())
     mixer = IndividualThrust(config)
 
-    # Estimation
-    att_filter, alt_filter = build_estimators(z_init, roll_init, pitch_init)
+    # Phase 1: arming calibration. The accelerometer bias is known beforehand (6-face method, zero here),
+    # the gyro bias is stored once measured. The estimators are then created once, from the calibration results
+    imu_calib = ImuCalibration()
+    arming_calib = calibrate_on_ground(sensors, imu_calib, roll_ground, pitch_ground)
+    imu_calib.gyro_bias = arming_calib.gyro_bias
+    att_filter, alt_filter = build_estimators(arming_calib)
 
     # Logs
     n = int(T_END / DT)
@@ -78,8 +105,8 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
     log = {name: np.zeros(n) for name in names}
     log["F_cmd"] = np.zeros((n, 4))
     log["F_real"] = np.zeros((n, 4))
-    log["gyro"] = np.zeros((n, 3))     # gu, gv, gw [rad/s] (raw measurements given to the estimators)
-    log["accel"] = np.zeros((n, 3))    # au, av, aw [m/s²] (raw measurements given to the estimators)
+    log["gyro"] = np.zeros((n, 3))     # gu, gv, gw [rad/s] (raw measurements, before calibration)
+    log["accel"] = np.zeros((n, 3))    # au, av, aw [m/s²] (raw measurements, before calibration)
     log["p"] = np.zeros(n)             # pressure [Pa] (raw measurement given to the altitude estimator)
 
     # Simulation loop
@@ -87,17 +114,18 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
         t = k * DT
 
         # 1. Sensors (measurements of the real state)
-        gyro = sensors.gyroscope(attitude.p, attitude.q, attitude.r)
-        accel = sensors.accelerometer(attitude.roll, attitude.pitch, vertical.az)
+        gyro_raw = sensors.gyroscope(attitude.p, attitude.q, attitude.r)
+        accel_raw = sensors.accelerometer(attitude.roll, attitude.pitch, vertical.az)
         pressure = sensors.barometer(vertical.z)
 
-        # 2. Estimators
+        # 2. Calibration (biases removed once, for the estimators and the controllers) and estimators
+        gyro, accel = imu_calib.apply_calibration(gyro_raw, accel_raw)
         roll_est, pitch_est = att_filter.update(gyro, accel, DT)
         z_est = alt_filter.update(roll_est, pitch_est, accel, pressure, DT)
         vz_est = alt_filter.vz
         
         # 3. Controllers, thrust distribution and anti-windup
-        z_c = z_init + ref_alt.step_command(t)
+        z_c = ref_alt.step_command(t)
         roll_c = ref_att.step_command(t)[0]
         pitch_c = ref_att.step_command(t)[1]
         T_raw = alt_ctrl.controller_output(z_c, z_est, vz_est, roll_est, pitch_est, DT)
@@ -108,7 +136,7 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
 
         # Logs of this step (real state before the step, estimates and commands computed from it)
         log["t"][k] = t
-        log["gyro"][k], log["accel"][k], log["p"][k] = gyro, accel, pressure
+        log["gyro"][k], log["accel"][k], log["p"][k] = gyro_raw, accel_raw, pressure
         log["z_c"][k], log["z"][k], log["z_est"][k] = z_c, vertical.z, z_est
         log["vz"][k], log["vz_est"][k] = vertical.vz, vz_est
         log["roll"][k], log["roll_est"][k] = attitude.roll, roll_est
@@ -129,8 +157,11 @@ def run_simulation(z_init: float, roll_init: float, pitch_init: float, airborne:
     log["config"] = config
 
     # Scenario parameters, needed by the C++ replay to build the same filters and references [m, rad, m/s]
-    log["scenario"] = {"z_init": z_init, "roll_init": roll_init, "pitch_init": pitch_init,
-                       "z_target": Z_TARGET, "climb_rate": CLIMB_RATE, "roll_c": ROLL_TARGET, "pitch_c": PITCH_TARGET}
+    # roll_init & pitch_init = initial state of the filters (measured by the calibration), not the real tilt of the ground
+    log["scenario"] = {"z_init": 0.0, "roll_init": arming_calib.roll_init, "pitch_init": arming_calib.pitch_init,
+                       "z_target": Z_TARGET, "climb_rate": CLIMB_RATE, "roll_c": ROLL_TARGET, "pitch_c": PITCH_TARGET,
+                       "bu": imu_calib.gyro_bias[0], "bv": imu_calib.gyro_bias[1], "bw": imu_calib.gyro_bias[2],
+                       "p_ref": alt_filter.config.p_ref}     # results of the arming calibration [rad/s, Pa]
 
     return log
 
@@ -241,14 +272,14 @@ def plot_results(log: dict, title: str, filename: str):
 def main():
 
     # Simulation 1: nominal take-off, drone level on the ground, motors off, no disturbance
-    log_1 = run_simulation(z_init=0.0, roll_init=0.0, pitch_init=0.0, airborne=False)
+    log_1 = run_simulation(roll_ground=0.0, pitch_ground=0.0)
     export_bench(log_1, "takeoff_nominal")
     plot_results(log_1, "Simulation 1 - Nominal take-off (level, on the ground)", "simu_takeoff_nominal.png")
 
-    # Simulation 2: recovery during the climb. The drone starts already in the air (1 m), tilted, at rest, motors at hover thrust
-    log_2 = run_simulation(z_init=1.0, roll_init=math.radians(15), pitch_init=math.radians(-10), airborne=True)
+    # Simulation 2: take-off from a tilted ground. The drone must level itself while climbing
+    log_2 = run_simulation(roll_ground=math.radians(15), pitch_ground=math.radians(-10))
     export_bench(log_2, "takeoff_tilted")
-    plot_results(log_2, "Simulation 2 - Recovery from a tilted attitude while climbing", "simu_takeoff_tilted.png")
+    plot_results(log_2, "Simulation 2 - Take-off from a tilted ground (roll 15°, pitch -10°)", "simu_takeoff_tilted.png")
 
     plt.show()
 

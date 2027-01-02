@@ -10,6 +10,7 @@ add_library(drone_core STATIC
     # Estimators
     Core/estimator/attitude/comp_filter_attitude.cpp
     Core/estimator/altitude/comp_filter_altitude.cpp
+    Core/estimator/calibration/arming_calibration.cpp
     # Control
     Core/control/attitude/attitude_controller.cpp
     Core/control/altitude/altitude_controller.cpp

@@ -12,7 +12,7 @@
 
 // ---| Core/ |---
 #include "common/io_types.hpp"                               // ImuMeasurement, BaroMeasurement, states, references, commands
-#include "estimator/imu_calibration.hpp"                     // ImuCalibration, applyCalibration
+#include "estimator/calibration/imu_calibration.hpp"                     // ImuCalibration, applyCalibration
 #include "estimator/attitude/comp_filter_attitude.hpp"       // CompFilterAttitude
 #include "estimator/altitude/comp_filter_altitude.hpp"       // CompFilterAltitude
 #include "control/config_drone.hpp"                          // ConfigDrone

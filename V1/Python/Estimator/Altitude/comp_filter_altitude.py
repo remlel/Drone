@@ -22,7 +22,6 @@ G = 9.81
 @dataclass
 class FilterConfig:
     omega: float = 1.5                          # bandwidth of barometer correction rad/s (Tuning required)
-    accel_bias: tuple = (0.0, 0.0, 0.0)         # m/s² (Tuning required)
     p_ref: float = 101325.0                     # reference pressure on ground Pa (Tuning required)
     dt_max: float = 0.05                        # gating of time steps s (Tuning required)
     baro_gate: float = 2.0                      # gating of barometer innovation m (Tuning required)
@@ -47,10 +46,8 @@ class ComplementaryFilter:
         if dt <= 0.0 or dt > self.config.dt_max:
             return self.alt
 
-        # Estimating real accelerations by removing bias of accelerometer 
-        au, av, aw = (a - b for a, b in zip(accel, self.config.accel_bias))
-
         # Computing motion vertical acceleration (without gravity)
+        au, av, aw = accel
         az = -au * math.sin(pitch) + av * math.sin(roll)*math.cos(pitch) + aw * math.cos(roll)*math.cos(pitch) - G
 
         # Clipping aberrant values (large enough to keep free fall)

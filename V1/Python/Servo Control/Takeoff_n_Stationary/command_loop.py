@@ -24,11 +24,12 @@ class ConfigDrone:
     tau_motor: float = 0.05       # Motor time constant (first-order lag) [s]
 
     # Drone sensors
-    sigma_gyro: float = 0.005     # Gyroscope noise std [rad/s]
-    sigma_acce: float = 0.05      # Accelerometer noise std [m/s^2]
-    sigma_baro: float = 3.0       # Barometer noise std [Pa] (about 0.25 m of altitude)
-    p_ref: float = 101325.0       # Pressure at z = 0 [Pa]
-    seed: int = 0                 # Seed of the noise generator (reproducible runs)
+    sigma_gyro: float = 0.005                   # Gyroscope noise std [rad/s]
+    sigma_acce: float = 0.05                    # Accelerometer noise std [m/s^2]
+    sigma_baro: float = 3.0                     # Barometer noise std [Pa] (about 0.25 m of altitude)
+    gyro_bias: tuple = (0.01, -0.008, 0.005)    # True gyro bias [rad/s] (ICM-42688-P: up to ~0.5 deg/s = 0.009 rad/s), measured by the arming calibration
+    p_ground: float = 100800.0                  # True pressure at z = 0 [Pa] (depends on the weather, not 101325): measured by the arming calibration as p_ref
+    seed: int = 0                               # Seed of the noise generator (reproducible runs)
 
     @property
     def F_max(self):
@@ -394,9 +395,9 @@ class Sensors:
         A gyroscope directly measures the body rates (p, q, r), which are states of AttitudeDynamics: no need for roll/pitch rates nor inverse kinematics.
         """
 
-        gu = p + self.rng.normal(0.0, self.config.sigma_gyro)
-        gv = q + self.rng.normal(0.0, self.config.sigma_gyro)
-        gw = r + self.rng.normal(0.0, self.config.sigma_gyro)
+        gu = p + self.config.gyro_bias[0] + self.rng.normal(0.0, self.config.sigma_gyro)
+        gv = q + self.config.gyro_bias[1] + self.rng.normal(0.0, self.config.sigma_gyro)
+        gw = r + self.config.gyro_bias[2] + self.rng.normal(0.0, self.config.sigma_gyro)
 
         return gu, gv, gw
 
@@ -420,7 +421,7 @@ class Sensors:
     def barometer(self, z_real: float):
         """Returns the measured pressure [Pa] for a given real altitude [m]."""
 
-        p_real = self.config.p_ref * (1 - z_real / 8436)                       # First-order expansion of p0 * exp(-z/H), H ~ 8.4 km
+        p_real = self.config.p_ground * (1 - z_real / 8436)                       # First-order expansion of p0 * exp(-z/H), H ~ 8.4 km
         p_meas = p_real + self.rng.normal(0.0, self.config.sigma_baro)         # Real pressure + noise
 
         return p_meas

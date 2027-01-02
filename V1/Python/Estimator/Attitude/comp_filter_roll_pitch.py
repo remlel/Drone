@@ -23,8 +23,6 @@ G = 9.81
 class FilterConfig:
     integration_method = "euler_angles"  # "approx_small_angles" or "euler_angles"
     alpha: float = 0.98                         # weight of gyro (Tuning required)
-    gyro_bias: tuple = (0.0, 0.0, 0.0)          # rad/s (Tuning required)
-    accel_bias: tuple = (0.0, 0.0, 0.0)         # m/s² (Tuning required)
     accel_gate: float = 1.15                    # gating : ‖a‖ / g (Tuning required)
     dt_max: float = 0.05                        # gating of time steps (Tuning required)
 
@@ -66,9 +64,8 @@ class ComplementaryFilter:
         if dt <= 0.0 or dt > self.config.dt_max:
             return self.roll, self.pitch
 
-        # Estimating real rotational speeds and accelerations by removing bias of sensors 
-        gu, gv, gw = (g - b for g, b in zip(gyro, self.config.gyro_bias))
-        au, av, aw = (a - b for a, b in zip(accel, self.config.accel_bias))
+        gu, gv, gw = gyro
+        au, av, aw = accel
 
         # Computing roll and pitch from accelero
         roll_acc, pitch_acc = self.accel_angles(au, av, aw)

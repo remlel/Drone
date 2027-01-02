@@ -3,7 +3,7 @@
 // It is NOT a firmware: generic linker script and startup of the toolchain, so it cannot run on the board.
 
 #include "common/io_types.hpp"
-#include "estimator/imu_calibration.hpp"
+#include "estimator/calibration/imu_calibration.hpp"
 #include "estimator/attitude/comp_filter_attitude.hpp"
 #include "estimator/altitude/comp_filter_altitude.hpp"
 #include "control/config_drone.hpp"
